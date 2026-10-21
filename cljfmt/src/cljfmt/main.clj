@@ -84,6 +84,9 @@
    [nil "--[no-]split-keypairs-over-multiple-lines"
     :default (:split-keypairs-over-multiple-lines? defaults)
     :id :split-keypairs-over-multiple-lines?]
+   [nil "--[no-]split-keypairs-only-in-multiline-forms"
+    :default (:split-keypairs-only-in-multiline-forms? defaults)
+    :id :split-keypairs-only-in-multiline-forms?]
    [nil "--[no-]read-clj-config-files"
     :default (:read-clj-config-files? defaults)
     :id :read-clj-config-files?]])
