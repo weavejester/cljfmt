@@ -3425,3 +3425,261 @@
              p/parse-string-all
              unalign-form
              n/string))))
+
+(deftest test-split-keypairs
+  (testing "off by default"
+    (are [form] (reformats-to? form form {})
+      ["{:a 1 :b 2}"]
+      ["{:a 22222222222222 :b 2"
+       " :c 3}"]
+      ["{:a 22222222222222 :b 2"
+       " :c 3              :d 4}"]
+      ["{:a [1"
+       "     2] :b 2"
+       " :c 3   :d 4}"]
+      ["{:a {:x 2"
+       "     :y 777777} :b 2"
+       " :c 3           :d 4}"]))
+  (testing ":split-keypairs-over-multiple-lines?"
+    (is (reformats-to?
+         ["{:a 1 :b 2}"]
+         ["{:a 1"
+          " :b 2}"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["{:a 22222222222222 :b 2"
+          " :c 3}"]
+         ["{:a 22222222222222"
+          " :b 2"
+          " :c 3}"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["{:a 22222222222222 :b 2"
+          " :c 3              :d 4}"]
+         ["{:a 22222222222222"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["{:a [1"
+          "     2] :b 2"
+          " :c 3   :d 4}"]
+         ["{:a [1"
+          "     2]"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["{:a [1"
+          "     2] :b 2 :c 3 :d 4}"]
+         ["{:a [1"
+          "     2]"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-over-multiple-lines? true})
+        "the remaining pairs split however they were arranged")
+    (is (reformats-to?
+         ["{:a {:x 2"
+          "     :y 777777} :b 2"
+          " :c 3           :d 4}"]
+         ["{:a {:x 2"
+          "     :y 777777}"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["(defn f [{:keys [aaa"
+          "                 bbb"
+          "                 ccc] :as p}])"]
+         ["(defn f [{:keys [aaa"
+          "                 bbb"
+          "                 ccc]"
+          "          :as p}])"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["{:a 1"
+          " :b {:x 1 :y 2}}"]
+         ["{:a 1"
+          " :b {:x 1"
+          "     :y 2}}"]
+         {:split-keypairs-over-multiple-lines? true})
+        "inline nested maps are split too")
+    (are [form] (reformats-to? form form {:split-keypairs-over-multiple-lines? true})
+      ["{:a {:x 1"
+       "     :y 2}"
+       " :b 2}"]
+      ["{:a [1"
+       "     2]}"]))
+  (testing ":split-keypairs-only-in-multiline-forms?"
+    (are [form] (reformats-to? form form {:split-keypairs-only-in-multiline-forms? true})
+      ["{:a 1 :b 2}"]
+      ["{:a {:x 1"
+       "     :y 2}"
+       " :b 2}"]
+      ["{:a [1"
+       "     2]}"])
+    (is (reformats-to?
+         ["{:a 1"
+          " :b {:x 1 :y 2}}"]
+         ["{:a 1"
+          " :b {:x 1 :y 2}}"]
+         {:split-keypairs-only-in-multiline-forms? true})
+        "an inline map inside a multi-line map stays inline")
+    (is (reformats-to?
+         ["{:a 22222222222222 :b 2"
+          " :c 3}"]
+         ["{:a 22222222222222"
+          " :b 2"
+          " :c 3}"]
+         {:split-keypairs-only-in-multiline-forms? true}))
+    (is (reformats-to?
+         ["{:a 22222222222222 :b 2"
+          " :c 3              :d 4}"]
+         ["{:a 22222222222222"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-only-in-multiline-forms? true}))
+    (is (reformats-to?
+         ["{:a [1"
+          "     2] :b 2"
+          " :c 3   :d 4}"]
+         ["{:a [1"
+          "     2]"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-only-in-multiline-forms? true}))
+    (is (reformats-to?
+         ["{:a [1"
+          "     2] :b 2 :c 3 :d 4}"]
+         ["{:a [1"
+          "     2]"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-only-in-multiline-forms? true})
+        "the remaining pairs split however they were arranged")
+    (is (reformats-to?
+         ["{:a {:x 2"
+          "     :y 777777} :b 2"
+          " :c 3           :d 4}"]
+         ["{:a {:x 2"
+          "     :y 777777}"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-only-in-multiline-forms? true}))
+    (is (reformats-to?
+         ["(defn f [{:keys [aaa"
+          "                 bbb"
+          "                 ccc] :as p}])"]
+         ["(defn f [{:keys [aaa"
+          "                 bbb"
+          "                 ccc]"
+          "          :as p}])"]
+         {:split-keypairs-only-in-multiline-forms? true})))
+  (testing "multi-line keys are left alone"
+    (are [option] (reformats-to?
+                   ["{{:a 1"
+                    "  :b 2} 3"
+                    " :c 5}"]
+                   ["{{:a 1"
+                    "  :b 2} 3"
+                    " :c 5}"]
+                   {option true})
+      :split-keypairs-over-multiple-lines?
+      :split-keypairs-only-in-multiline-forms?))
+  (testing "comments and unevals"
+    (is (reformats-to?
+         ["{:one two #_comment :three four}"]
+         ["{:one two #_comment"
+          " :three four}"]
+         {:split-keypairs-over-multiple-lines? true}))
+    (is (reformats-to?
+         ["{:one two #_comment :three four}"]
+         ["{:one two #_comment :three four}"]
+         {:split-keypairs-only-in-multiline-forms? true})
+        "an uneval does not make the map multi-line")
+    (is (reformats-to?
+         ["{:one two ;comment"
+          ":three four}"]
+         ["{:one two ;comment"
+          " :three four}"]
+         {:split-keypairs-only-in-multiline-forms? true})
+        "a key already preceded by a comment line is not split again")
+    (is (reformats-to?
+         ["{;comment"
+          ":one two :three four}"]
+         ["{;comment"
+          " :one two"
+          " :three four}"]
+         {:split-keypairs-only-in-multiline-forms? true}))
+    (is (reformats-to?
+         ["{:a 1 #_{:x 1"
+          "         :y 2} :b 2}"]
+         ["{:a 1 #_{:x 1"
+          "         :y 2}"
+          " :b 2}"]
+         {:split-keypairs-only-in-multiline-forms? true})
+        "an uneval'd multi-line form is not a keypair")
+    (testing "a comment between a key and its value leaves the pair split"
+      (are [option] (reformats-to?
+                     ["{:a ;; note"
+                      " 1 :b 2}"]
+                     ["{:a ;; note"
+                      " 1"
+                      " :b 2}"]
+                     {option true})
+        :split-keypairs-over-multiple-lines?
+        :split-keypairs-only-in-multiline-forms?)))
+  (testing "idempotency"
+    (are [option form] (reformats-to? form form {option true})
+      :split-keypairs-over-multiple-lines? ["{:a 1"
+                                            " :b 2}"]
+      :split-keypairs-over-multiple-lines? ["{:a 22222222222222"
+                                            " :b 2"
+                                            " :c 3"
+                                            " :d 4}"]
+      :split-keypairs-only-in-multiline-forms? ["{:a 1"
+                                                " :b 2}"]
+      :split-keypairs-only-in-multiline-forms? ["{:a [1"
+                                                "     2]"
+                                                " :b 2"
+                                                " :c 3"
+                                                " :d 4}"]
+      :split-keypairs-only-in-multiline-forms? ["{:a {:x 2"
+                                                "     :y 777777}"
+                                                " :b 2"
+                                                " :c 3"
+                                                " :d 4}"]
+      :split-keypairs-only-in-multiline-forms? ["(defn f [{:keys [aaa"
+                                                "                 bbb"
+                                                "                 ccc]"
+                                                "          :as p}])"]))
+  (testing "with column alignment"
+    (is (reformats-to?
+         ["(defn f"
+          "  [{:keys [first-option"
+          "           second-option-longer"
+          "           last?] :as opts}])"]
+         ["(defn f"
+          "  [{:keys [first-option"
+          "           second-option-longer"
+          "           last?]"
+          "    :as   opts}])"]
+         {:split-keypairs-only-in-multiline-forms? true
+          :align-map-columns? true}))
+    (is (reformats-to?
+         ["{:a 22222222222222 :b 2"
+          " :c 3              :d 4}"]
+         ["{:a 22222222222222"
+          " :b 2"
+          " :c 3"
+          " :d 4}"]
+         {:split-keypairs-only-in-multiline-forms? true
+          :align-map-columns? true}))))

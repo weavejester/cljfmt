@@ -433,8 +433,13 @@ In order to load the standard configuration file from Leiningen, add the
   Defaults to false.
 
 * `:split-keypairs-over-multiple-lines?` -
-  true if cljfmt should break hashmaps onto multiple lines. This will
-  convert `{:a 1 :b 2}` to `{:a 1\n:b 2}`. Defaults to false.
+  true if cljfmt should break hashmaps so that each key and value pair
+  is on its own line. This will convert `{:a 1 :b 2}` to `{:a 1\n:b 2}`.
+  Defaults to false. See [the examples](docs/SPLIT-KEYPAIRS.md).
+
+* `:split-keypairs-only-in-multiline-forms?` -
+  as above, but only for hashmaps that already span more than one line.
+  Hashmaps written on a single line are left alone. Defaults to false.
 
 [indents.md]: docs/INDENTS.md
 [community style recommendation]: https://guide.clojure.style/#one-space-indent
