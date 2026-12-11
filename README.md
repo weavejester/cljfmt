@@ -398,6 +398,51 @@ In order to load the standard configuration file from Leiningen, add the
   character. This will remove multiple trailing blank lines and ensure
   a final newline exists. Defaults to false.
 
+* `:comment-annotations` -
+  the annotation keywords that `:reflow-comments?` recognizes when they
+  start a comment and are followed by a colon. Replaces the defaults,
+  which are `["TODO" "FIXME" "OPTIMIZE" "HACK" "REVIEW"]`.
+
+* `:max-line-length` -
+  the line length that `:reflow-comments?` wraps comments to. Defaults
+  to 80.
+
+* `:reflow-comments?` -
+  true if cljfmt should format comments per the [community style
+  guide][comments]. Defaults to false. **Experimental**.
+
+  Comments that have a line to themselves are rewrapped so that each
+  line is as long as `:max-line-length` allows, and comments with three
+  or more semicolons are moved to the start of the line. A space is
+  inserted after the semicolons of any comment that lacks one, and
+  after the colon of an annotation such as `TODO:`.
+
+  Comments are read as a subset of Markdown. Paragraphs are separated
+  by empty comment lines; list items, including nested ones, are
+  wrapped with a hanging indent. Headings, block quotes, table rows,
+  rules, fenced code blocks and indented text, including text that
+  follows a tab, are left as they are, and repeated spaces are kept in
+  inline code. Other Markdown is wrapped as ordinary text. The lines
+  after an annotation are indented to line up with its text; see
+  `:comment-annotations`:
+
+  ```clojure
+    ;;; a top-level comment
+    ;;; that was indented
+  (defn foo [x]
+    ;;TODO: the quick brown fox
+    ;; jumps over the lazy dog.
+    (inc x))
+
+  ;; With :reflow-comments? true and :max-line-length 36:
+  ;;; a top-level comment that was
+  ;;; indented
+  (defn foo [x]
+    ;; TODO: the quick brown fox jumps
+    ;;       over the lazy dog.
+    (inc x))
+  ```
+
 * `:remove-blank-lines-in-forms?` - whether to remove blank lines inside forms
   per the [community style recommendation][no-blank-lines]. By default, this
   does not remove blank lines in pairwise constructs like `cond` or within
@@ -443,6 +488,7 @@ In order to load the standard configuration file from Leiningen, add the
 
 [indents.md]: docs/INDENTS.md
 [community style recommendation]: https://guide.clojure.style/#one-space-indent
+[comments]: https://guide.clojure.style/#comments
 [no-blank-lines]: https://guide.clojure.style/#no-blank-lines-within-def-forms
 
 ### Runtime Options
