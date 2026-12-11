@@ -3683,3 +3683,858 @@
           " :d 4}"]
          {:split-keypairs-only-in-multiline-forms? true
           :align-map-columns? true}))))
+
+(deftest test-reflow-comments
+  (testing "line lengths"
+    (is (reformats-to?
+         [";; The quick brown fox jumps"
+          ";; over the lazy dog. Pack my"
+          ";; box with five dozen liquor"
+          ";; jugs."]
+         [";; The quick brown fox jumps over the"
+          ";; lazy dog. Pack my box with five dozen"
+          ";; liquor jugs."]
+         {:reflow-comments? true, :max-line-length 40})
+        "reflows shorter comment lines to longer line lengths")
+    (is (reformats-to?
+         [";; The quick brown fox jumps over the"
+          ";; lazy dog. Pack my box with five dozen"
+          ";; liquor jugs."]
+         [";; The quick brown fox jumps"
+          ";; over the lazy dog. Pack my"
+          ";; box with five dozen liquor"
+          ";; jugs."]
+         {:reflow-comments? true, :max-line-length 30})
+        "reflows longer comment lines to shorter line lengths")
+    (is (reformats-to?
+         [";; The quick brown fox jumps over the"
+          ";; lazy dog. Pack my box with five dozen"
+          ";; liquor jugs."]
+         [";; The quick brown fox jumps over the"
+          ";; lazy dog. Pack my box with five dozen"
+          ";; liquor jugs."]
+         {:reflow-comments? true, :max-line-length 40})
+        "leaves comment lines already at the line length unchanged")
+    (is (reformats-to?
+         [";; The quick brown fox jumps over the lazy dog."]
+         [";; The quick brown fox jumps"
+          ";; over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 30})
+        "reflows a single long comment line"))
+
+  (testing "with spaces before the comments"
+    (is (reformats-to?
+         ["     ;; The quick brown fox"
+          "     ;; jumps over the lazy"
+          "     ;; dog. Pack my box with"
+          "     ;; five dozen liquor"
+          "     ;; jugs."]
+         ["     ;; The quick brown fox jumps over"
+          "     ;; the lazy dog. Pack my box with"
+          "     ;; five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 40})
+        "reflows shorter comment lines to longer line lengths")
+    (is (reformats-to?
+         ["     ;; The quick brown fox jumps over"
+          "     ;; the lazy dog. Pack my box with"
+          "     ;; five dozen liquor jugs."]
+         ["     ;; The quick brown fox"
+          "     ;; jumps over the lazy"
+          "     ;; dog. Pack my box with"
+          "     ;; five dozen liquor"
+          "     ;; jugs."]
+         {:reflow-comments? true, :max-line-length 30})
+        "reflows longer comment lines to shorter line lengths")
+    (is (reformats-to?
+         ["     ;; The quick brown fox jumps over the lazy dog."]
+         ["     ;; The quick brown fox"
+          "     ;; jumps over the lazy"
+          "     ;; dog."]
+         {:reflow-comments? true, :max-line-length 30})
+        "reflows a single long comment line"))
+
+  (testing "comments next to code"
+    (is (reformats-to?
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          "(def y 2)"]
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox jumps over the lazy dog."
+          "(def y 2)"]
+         {:reflow-comments? true, :max-line-length 80})
+        "comment between top-level forms joined")
+    (is (reformats-to?
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox jumps over the lazy dog."
+          "(def y 2)"]
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox jumps"
+          ";; over the lazy dog."
+          "(def y 2)"]
+         {:reflow-comments? true, :max-line-length 30})
+        "comment between top-level forms wrapped")
+    (is (reformats-to?
+         ["(defn foo [x]"
+          "  ;; The quick brown fox"
+          "  ;; jumps over the lazy dog."
+          "  (inc x))"]
+         ["(defn foo [x]"
+          "  ;; The quick brown fox jumps over the lazy dog."
+          "  (inc x))"]
+         {:reflow-comments? true, :max-line-length 80})
+        "comment inside form joined")
+    (is (reformats-to?
+         ["(defn foo [x]"
+          "  (when x"
+          "    ;; The quick brown fox jumps over the lazy dog."
+          "    (inc x)))"]
+         ["(defn foo [x]"
+          "  (when x"
+          "    ;; The quick brown fox"
+          "    ;; jumps over the lazy"
+          "    ;; dog."
+          "    (inc x)))"]
+         {:reflow-comments? true, :max-line-length 30})
+        "comment inside form wrapped, indentation counts towards line length")
+    (is (reformats-to?
+         ["(defn foo [x]"
+          "  (inc x)"
+          "  ;; The quick brown fox"
+          "  ;; jumps over the lazy dog."
+          "  )"]
+         ["(defn foo [x]"
+          "  (inc x)"
+          "  ;; The quick brown fox jumps over the lazy dog."
+          "  )"]
+         {:reflow-comments? true, :max-line-length 80})
+        "closing paren stays on its own line after comment")
+    (is (reformats-to?
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox"
+          ";; jumps over the lazy dog."]
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "comment at end of file")
+    (is (reformats-to?
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          ""]
+         ["(def x 1)"
+          ""
+          ";; The quick brown fox jumps over the lazy dog."
+          ""]
+         {:reflow-comments? true, :max-line-length 80})
+        "newline at end of file preserved"))
+
+  (testing "comments before the first form"
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          "(ns foo.core)"]
+         [";; The quick brown fox jumps over the lazy dog."
+          "(ns foo.core)"]
+         {:reflow-comments? true, :max-line-length 80})))
+
+  (testing "lines that start with the same text"
+    (is (reformats-to?
+         [";; the quick brown fox"
+          ";; the lazy dog"]
+         [";; the quick brown fox the lazy dog"]
+         {:reflow-comments? true, :max-line-length 80})
+        "repeated first word kept")
+    (is (reformats-to?
+         [";; foo bar"
+          ";; foo baz"]
+         [";; foo bar foo baz"]
+         {:reflow-comments? true, :max-line-length 80})
+        "repeated start of word kept"))
+
+  (testing "paragraphs"
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          ";;"
+          ";; Pack my box with"
+          ";; five dozen liquor jugs."]
+         [";; The quick brown fox jumps over the lazy dog."
+          ";;"
+          ";; Pack my box with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 80})
+        "empty comment lines separate paragraphs")
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          ""
+          ";; Pack my box with"
+          ";; five dozen liquor jugs."]
+         [";; The quick brown fox jumps over the lazy dog."
+          ""
+          ";; Pack my box with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 80})
+        "blank lines separate paragraphs")
+    (is (reformats-to?
+         [";;; The quick brown fox"
+          ";; jumps over"
+          ";; the lazy dog."]
+         [";;; The quick brown fox"
+          ";; jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "different numbers of semicolons separate paragraphs"))
+
+  (testing "Markdown lists"
+    (are [item-1 item-2]
+         (reformats-to?
+          [";; The quick brown fox"
+           ";; jumps over:"
+           item-1
+           item-2]
+          [";; The quick brown fox jumps over:"
+           item-1
+           item-2]
+          {:reflow-comments? true, :max-line-length 80})
+      ";; - the lazy dog"  ";; - five dozen liquor jugs"
+      ";; * the lazy dog"  ";; * five dozen liquor jugs"
+      ";; + the lazy dog"  ";; + five dozen liquor jugs"
+      ";; 1. the lazy dog" ";; 2. five dozen liquor jugs"
+      ";; 1) the lazy dog" ";; 2) five dozen liquor jugs")
+    (is (reformats-to?
+         [";; - The quick brown fox jumps over the lazy dog."
+          ";; - Pack my box with five dozen liquor jugs."]
+         [";; - The quick brown fox jumps"
+          ";;   over the lazy dog."
+          ";; - Pack my box with five"
+          ";;   dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 30})
+        "long list items wrapped with hanging indent")
+    (is (reformats-to?
+         [";; 1. The quick brown fox jumps over the lazy dog."]
+         [";; 1. The quick brown fox"
+          ";;    jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 30})
+        "long numbered list item wrapped with hanging indent")
+    (is (reformats-to?
+         [";; - The quick brown fox"
+          ";;   jumps over the lazy dog."
+          ";; - Pack my box with"
+          ";;   five dozen liquor jugs."]
+         [";; - The quick brown fox jumps over the lazy dog."
+          ";; - Pack my box with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 80})
+        "wrapped list items joined"))
+
+  (testing "commented out code"
+    (is (reformats-to?
+         [";; (defn foo [x]"
+          ";;   (inc x))"]
+         [";; (defn foo [x]"
+          ";;   (inc x))"]
+         {:reflow-comments? true, :max-line-length 80})
+        "indented lines unchanged"))
+
+  (testing "Markdown indented code blocks"
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; jumps over the lazy dog:"
+          ";;"
+          ";;     (foo 1)"
+          ";;     (foo 2)"
+          ";;"
+          ";; Pack my box with"
+          ";; five dozen liquor jugs."]
+         [";; The quick brown fox jumps over the lazy dog:"
+          ";;"
+          ";;     (foo 1)"
+          ";;     (foo 2)"
+          ";;"
+          ";; Pack my box with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 80})
+        "code block unchanged, paragraphs around it reflowed")
+    (is (reformats-to?
+         [";;     (the quick brown fox jumps over the lazy dog)"]
+         [";;     (the quick brown fox jumps over the lazy dog)"]
+         {:reflow-comments? true, :max-line-length 30})
+        "long line in code block unchanged"))
+
+  (testing "Markdown fenced code blocks"
+    (are [opening-fence closing-fence]
+         (reformats-to?
+          [";; The quick brown fox"
+           ";; jumps over the lazy dog:"
+           ";;"
+           opening-fence
+           ";; (foo 1)"
+           ";; (foo 2)"
+           closing-fence
+           ";;"
+           ";; Pack my box with"
+           ";; five dozen liquor jugs."]
+          [";; The quick brown fox jumps over the lazy dog:"
+           ";;"
+           opening-fence
+           ";; (foo 1)"
+           ";; (foo 2)"
+           closing-fence
+           ";;"
+           ";; Pack my box with five dozen liquor jugs."]
+          {:reflow-comments? true, :max-line-length 80})
+      ";; ```"        ";; ```"
+      ";; ```clojure" ";; ```"
+      ";; ~~~"        ";; ~~~")
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; jumps over the lazy dog:"
+          ";; ```"
+          ";; (foo 1)"
+          ";; (foo 2)"
+          ";; ```"
+          ";; Pack my box with"
+          ";; five dozen liquor jugs."]
+         [";; The quick brown fox jumps over the lazy dog:"
+          ";; ```"
+          ";; (foo 1)"
+          ";; (foo 2)"
+          ";; ```"
+          ";; Pack my box with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 80})
+        "code block unchanged without empty comment lines around it")
+    (is (reformats-to?
+         [";; ```"
+          ";; (foo 1)"
+          ";;"
+          ";; (foo 2)"
+          ";; (foo 3)"
+          ";; ```"]
+         [";; ```"
+          ";; (foo 1)"
+          ";;"
+          ";; (foo 2)"
+          ";; (foo 3)"
+          ";; ```"]
+         {:reflow-comments? true, :max-line-length 80})
+        "empty comment line does not end code block")
+    (is (reformats-to?
+         [";; ```"
+          ";; (the quick brown fox jumps over the lazy dog)"
+          ";; ```"]
+         [";; ```"
+          ";; (the quick brown fox jumps over the lazy dog)"
+          ";; ```"]
+         {:reflow-comments? true, :max-line-length 30})
+        "long line in code block unchanged")
+    (is (reformats-to?
+         ["(defn foo [x]"
+          "  ;; The quick brown fox"
+          "  ;; jumps over the lazy dog:"
+          "  ;;"
+          "  ;; ```"
+          "  ;; (foo 1)"
+          "  ;; (foo 2)"
+          "  ;; ```"
+          "  (inc x))"]
+         ["(defn foo [x]"
+          "  ;; The quick brown fox jumps over the lazy dog:"
+          "  ;;"
+          "  ;; ```"
+          "  ;; (foo 1)"
+          "  ;; (foo 2)"
+          "  ;; ```"
+          "  (inc x))"]
+         {:reflow-comments? true, :max-line-length 80})
+        "code block inside form unchanged")
+    (testing "lines that do not end the code block"
+      (are [opening-fence other-fence]
+           (reformats-to?
+            [opening-fence
+             ";; (foo 1)"
+             other-fence
+             ";; (foo 2)"
+             ";; (foo 3)"
+             opening-fence]
+            [opening-fence
+             ";; (foo 1)"
+             other-fence
+             ";; (foo 2)"
+             ";; (foo 3)"
+             opening-fence]
+            {:reflow-comments? true, :max-line-length 80})
+        ";; ````" ";; ```"
+        ";; ~~~~" ";; ~~~"
+        ";; ```"  ";; ~~~"
+        ";; ~~~"  ";; ```"
+        ";; ```"  ";; ``` clojure"
+        ";; ~~~"  ";; ~~~ clojure"))
+    (is (reformats-to?
+         [";; ```"
+          ";; (foo 1)"
+          ";; `````"
+          ";; The quick brown fox"
+          ";; jumps over the lazy dog."]
+         [";; ```"
+          ";; (foo 1)"
+          ";; `````"
+          ";; The quick brown fox jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "longer closing fence ends code block")
+    (is (reformats-to?
+         [";; ```foo``` is inline code,"
+          ";; not a code block."]
+         [";; ```foo``` is inline code, not a code block."]
+         {:reflow-comments? true, :max-line-length 80})
+        "backticks later in the line make it inline code")
+    (let [wrapped [";; ```The quick```"
+                   ";; brown fox"]]
+      (is (reformats-to?
+           [";; ```The quick``` brown fox"]
+           wrapped
+           {:reflow-comments? true, :max-line-length 12})
+          "inline code not wrapped so that it starts a code block")
+      (is (reformats-to?
+           wrapped
+           wrapped
+           {:reflow-comments? true, :max-line-length 12})
+          "unchanged when the wrapped lines are formatted again")
+      (is (reformats-to?
+           wrapped
+           [";; ```The quick``` brown fox"]
+           {:reflow-comments? true, :max-line-length 80})
+          "wrapped lines joined"))
+    (is (reformats-to?
+         [";; ```yaml"
+          ";; TODO:value"
+          ";; ```"
+          ";;"
+          ";;     TODO:value"]
+         [";; ```yaml"
+          ";; TODO:value"
+          ";; ```"
+          ";;"
+          ";;     TODO:value"]
+         {:reflow-comments? true, :max-line-length 80})
+        "no space inserted after the colon of an annotation in a code block"))
+
+  (testing "Markdown headings, block quotes, tables and rules"
+    (are [line]
+         (reformats-to?
+          [";; The quick brown fox"
+           ";; jumps over"
+           line
+           ";; the lazy"
+           ";; dog."]
+          [";; The quick brown fox jumps over"
+           line
+           ";; the lazy dog."]
+          {:reflow-comments? true, :max-line-length 80})
+      ";; # Heading"
+      ";; ###### Heading"
+      ";; > Block quote"
+      ";; | a | table |"
+      ";; ---"
+      ";; ==="
+      ";; ***"
+      ";; ___")
+    (is (reformats-to?
+         [";; # The quick brown fox jumps over the lazy dog."]
+         [";; # The quick brown fox jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 30})
+        "long heading unchanged")
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; #jumps over"
+          ";; ####### the lazy"
+          ";; ---dog."]
+         [";; The quick brown fox #jumps over ####### the lazy ---dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "text that only resembles a heading or rule reflowed"))
+
+  (testing "Markdown inline code"
+    (is (reformats-to?
+         [";; The quick `brown   fox` jumps over the lazy dog."]
+         [";; The quick"
+          ";; `brown   fox` jumps"
+          ";; over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 22})
+        "repeated spaces kept")
+    (is (reformats-to?
+         [";; The quick ``brown `  fox`` jumps"]
+         [";; The quick ``brown `  fox`` jumps"]
+         {:reflow-comments? true, :max-line-length 80})
+        "repeated spaces kept between more than one backtick")
+    (is (reformats-to?
+         [";; The quick `brown fox jumps over the lazy dog` again."]
+         [";; The quick `brown fox"
+          ";; jumps over the lazy"
+          ";; dog` again."]
+         {:reflow-comments? true, :max-line-length 25})
+        "wrapped at single spaces")
+    (is (reformats-to?
+         [";; The quick `brown fox"
+          ";; jumps over the lazy"
+          ";; dog` again."]
+         [";; The quick `brown fox"
+          ";; jumps over the lazy"
+          ";; dog` again."]
+         {:reflow-comments? true, :max-line-length 25})
+        "unchanged when the wrapped lines are formatted again")
+    (is (reformats-to?
+         [";; The quick `brown   fox jumps"]
+         [";; The quick `brown fox jumps"]
+         {:reflow-comments? true, :max-line-length 80})
+        "repeated spaces after an unmatched backtick not kept")
+    (let [word (apply str (repeat 100000 "x"))]
+      (is (reformats-to?
+           [(str ";; The quick " word " jumps `" word "` over")]
+           [";; The quick"
+            (str ";; " word)
+            ";; jumps"
+            (str ";; `" word "`")
+            ";; over"]
+           {:reflow-comments? true, :max-line-length 80})
+          "very long words"))
+    (are [word]
+         (reformats-to?
+          [(str ";; The quick " word " jumps")]
+          [";; The quick"
+           (str ";; " word)
+           ";; jumps"]
+          {:reflow-comments? true, :max-line-length 80})
+      (apply str (repeat 100000 "x`"))
+      (apply str (repeat 100000 "`x`,"))
+      (str "`" (apply str (repeat 100000 "x  ")) "x`")))
+
+  (testing "words that would start a Markdown block or an annotation"
+    (doseq [word ["-" "+" "*" "1." "1)" "TODO:" "TODO:x" "#" ">" "|" "```" "~~~"]
+            :let [wrapped [";; The quick brown"
+                           (str ";; fox " word " jumps")]]]
+      (is (reformats-to?
+           [(str ";; The quick brown fox " word " jumps")]
+           wrapped
+           {:reflow-comments? true, :max-line-length 22})
+          (str word " kept off the start of a line"))
+      (is (reformats-to?
+           wrapped
+           wrapped
+           {:reflow-comments? true, :max-line-length 22})
+          (str word " unchanged when the wrapped lines are formatted again")))
+    (are [line]
+         (reformats-to?
+          [line
+           ";; The quick brown fox"
+           ";; jumps over the lazy dog."]
+          [line
+           ";; The quick brown fox jumps over the lazy dog."]
+          {:reflow-comments? true, :max-line-length 80})
+      ";; -"
+      ";; 1."
+      ";; TODO:")
+    (are [line]
+         (reformats-to?
+          [line]
+          [line]
+          {:reflow-comments? true, :max-line-length 22})
+      ";; -\tThe quick brown fox"
+      ";; 1. \tThe quick brown fox"
+      ";; TODO:\tThe quick brown fox"
+      ";; TODO: \tThe quick brown fox")
+    (is (reformats-to?
+         [";; The quick brown fox --- jumps-over-the-lazy-dog"]
+         [";; The quick brown"
+          ";; fox ---"
+          ";; jumps-over-the-lazy-dog"]
+         {:reflow-comments? true, :max-line-length 22})
+        "rule kept off a line of its own")
+    (is (reformats-to?
+         [";; --- The quick brown fox"]
+         [";; --- The"
+          ";; quick"
+          ";; brown"
+          ";; fox"]
+         {:reflow-comments? true, :max-line-length 8})
+        "rule kept off a first line of its own"))
+
+  (testing "shebang comment"
+    (is (reformats-to?
+         ["#!/usr/bin/env bb"]
+         ["#!/usr/bin/env bb"]
+         {:reflow-comments? true, :max-line-length 80})
+        "shebang unchanged")
+    (is (reformats-to?
+         ["#!/usr/bin/env -S bb --classpath src"
+          ";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          "(def x 1)"]
+         ["#!/usr/bin/env -S bb --classpath src"
+          ";; The quick brown fox jumps"
+          ";; over the lazy dog."
+          "(def x 1)"]
+         {:reflow-comments? true, :max-line-length 30})
+        "long shebang unchanged, comment after it reflowed"))
+
+  (testing "comments at the end of a line of code"
+    (is (reformats-to?
+         ["(def x 1) ; The quick brown fox jumps over the lazy dog."]
+         ["(def x 1) ; The quick brown fox jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 30})
+        "long end-of-line comment unchanged")
+    (is (reformats-to?
+         ["(let [;; The quick brown fox jumps over the lazy dog."
+          "      x 1]"
+          "  x)"]
+         ["(let [;; The quick brown fox jumps over the lazy dog."
+          "      x 1]"
+          "  x)"]
+         {:reflow-comments? true, :max-line-length 30})
+        "long comment after opening bracket unchanged")
+    (is (reformats-to?
+         ["(defn foo [x] ; The quick brown fox"
+          "  ;; jumps over"
+          "  ;; the lazy dog."
+          "  (inc x))"]
+         ["(defn foo [x] ; The quick brown fox"
+          "  ;; jumps over the lazy dog."
+          "  (inc x))"]
+         {:reflow-comments? true, :max-line-length 80})
+        "end-of-line comment not joined with comment lines after it"))
+
+  (testing "comments with three or more semicolons"
+    (is (reformats-to?
+         ["     ;;; The quick brown fox"
+          "     ;;; jumps over the lazy dog."
+          "(def x 1)"]
+         [";;; The quick brown fox jumps over the lazy dog."
+          "(def x 1)"]
+         {:reflow-comments? true, :max-line-length 80})
+        "top-level comment moved to start of line")
+    (is (reformats-to?
+         ["(defn foo [x]"
+          "  ;;; The quick brown fox"
+          "  ;;; jumps over the lazy dog."
+          "  (inc x))"]
+         ["(defn foo [x]"
+          ";;; The quick brown fox jumps over the lazy dog."
+          "  (inc x))"]
+         {:reflow-comments? true, :max-line-length 80})
+        "comment inside form moved to start of line")
+    (is (reformats-to?
+         ["  ;;;; The quick brown fox"
+          "  ;;;"
+          "  ;;;     (foo 1)"
+          "(def x 1)"]
+         [";;;; The quick brown fox"
+          ";;;"
+          ";;;     (foo 1)"
+          "(def x 1)"]
+         {:reflow-comments? true, :max-line-length 80})
+        "heading, empty and code block lines moved to start of line")
+    (is (reformats-to?
+         ["  ;;; The quick brown fox jumps over the lazy dog."]
+         [";;; The quick brown fox jumps"
+          ";;; over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 30})
+        "line length measured from start of line")
+    (is (reformats-to?
+         ["(defn foo [x]"
+          "  ;; The quick brown fox"
+          "  (inc x)) ;;; jumps over"]
+         ["(defn foo [x]"
+          "  ;; The quick brown fox"
+          "  (inc x)) ;;; jumps over"]
+         {:reflow-comments? true, :max-line-length 80})
+        "comments with two semicolons and end-of-line comments unchanged"))
+
+  (testing "space after semicolons"
+    (is (reformats-to?
+         [";;The quick brown fox"
+          ";;jumps over the lazy dog."]
+         [";; The quick brown fox jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "space inserted before reflowing")
+    (is (reformats-to?
+         ["(defn foo [x] ;The quick"
+          "  ;brown fox"
+          "  (inc x)) ;;;jumps over"]
+         ["(defn foo [x] ; The quick"
+          "  ; brown fox"
+          "  (inc x)) ;;; jumps over"]
+         {:reflow-comments? true, :max-line-length 80})
+        "space inserted in end-of-line comments")
+    (is (reformats-to?
+         [";;"
+          ";;;;;;;;;;"
+          ";;  The quick brown fox"]
+         [";;"
+          ";;;;;;;;;;"
+          ";;  The quick brown fox"]
+         {:reflow-comments? true, :max-line-length 80})
+        "comments without text and with more than one space unchanged")
+    (is (reformats-to?
+         [";;\tThe quick brown fox"
+          ";;\tjumps over the lazy dog."]
+         [";;\tThe quick brown fox"
+          ";;\tjumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "comments with a tab after the semicolons unchanged"))
+
+  (testing "comment annotations"
+    (is (reformats-to?
+         ["(defn some-fun"
+          "  []"
+          "  ;; FIXME: This has crashed occasionally since v1.2.3. It may"
+          "  ;;        be related to the BarBazUtil upgrade. (xz 13-1-31)"
+          "  (baz))"]
+         ["(defn some-fun"
+          "  []"
+          "  ;; FIXME: This has crashed occasionally since v1.2.3. It may"
+          "  ;;        be related to the BarBazUtil upgrade. (xz 13-1-31)"
+          "  (baz))"]
+         {:reflow-comments? true, :max-line-length 64})
+        "indented annotation lines unchanged")
+    (is (reformats-to?
+         ["(defn some-fun"
+          "  []"
+          "  ;; FIXME: This has crashed occasionally since v1.2.3. It may"
+          "  ;; be related to the BarBazUtil upgrade. (xz 13-1-31)"
+          "  (baz))"]
+         ["(defn some-fun"
+          "  []"
+          "  ;; FIXME: This has crashed occasionally since v1.2.3. It may"
+          "  ;;        be related to the BarBazUtil upgrade. (xz 13-1-31)"
+          "  (baz))"]
+         {:reflow-comments? true, :max-line-length 64})
+        "unindented annotation lines indented")
+    (are [annotation other-lines-prefix]
+         (reformats-to?
+          [(str ";; " annotation ": The quick brown fox jumps over the lazy dog.")]
+          [(str ";; " annotation ": The quick brown fox jumps")
+           (str other-lines-prefix "over the lazy dog.")]
+          {:reflow-comments? true, :max-line-length 38})
+      "TODO"     ";;       "
+      "FIXME"    ";;        "
+      "OPTIMIZE" ";;           "
+      "HACK"     ";;       "
+      "REVIEW"   ";;         ")
+    (is (reformats-to?
+         [";; The quick brown fox"
+          ";; jumps over the lazy dog."
+          ";; TODO: Pack my box with"
+          ";; five dozen liquor jugs."]
+         [";; The quick brown fox jumps over the lazy dog."
+          ";; TODO: Pack my box with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 80})
+        "annotation not joined with paragraph before it")
+    (is (reformats-to?
+         [";; TODO: The quick brown fox"
+          ";; FIXME: jumps over the lazy dog."]
+         [";; TODO: The quick brown fox"
+          ";; FIXME: jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "consecutive annotations not joined")
+    (is (reformats-to?
+         [";; NOTE: The quick brown fox jumps over the lazy dog."
+          ";; TODO: Pack my box with five dozen liquor jugs."]
+         [";; NOTE: The quick brown fox jumps over"
+          ";;       the lazy dog. TODO: Pack my box"
+          ";;       with five dozen liquor jugs."]
+         {:reflow-comments? true, :max-line-length 40
+          :comment-annotations ["NOTE"]})
+        "custom annotations replace the defaults")
+    (is (reformats-to?
+         [";; FIXME:The quick brown fox jumps over the lazy dog."
+          "(def x 1) ;TODO:jumps over"]
+         [";; FIXME: The quick brown fox jumps"
+          ";;        over the lazy dog."
+          "(def x 1) ; TODO: jumps over"]
+         {:reflow-comments? true, :max-line-length 38})
+        "space inserted after the colon")
+    (is (reformats-to?
+         [";; NOTE:The quick brown fox"]
+         [";; NOTE:The quick brown fox"]
+         {:reflow-comments? true, :max-line-length 80})
+        "no space inserted after the colon of other words")
+    (is (reformats-to?
+         [";; TODO:The quick brown fox"
+          ";; jumps over the lazy dog."]
+         [";; TODO:The quick brown fox jumps over the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80
+          :comment-annotations []})
+        "no annotations"))
+
+  (testing "nested Markdown lists"
+    (is (reformats-to?
+         [";;; This section of code has some important implications:"
+          ";;;   1. Foo."
+          ";;;   2. Bar."
+          ";;;   3. Baz."]
+         [";;; This section of code has some important implications:"
+          ";;;   1. Foo."
+          ";;;   2. Bar."
+          ";;;   3. Baz."]
+         {:reflow-comments? true, :max-line-length 80})
+        "indented list unchanged")
+    (is (reformats-to?
+         [";; - The quick"
+          ";;   - brown fox jumps over the lazy dog."
+          ";;     - Pack my box with five dozen liquor jugs."
+          ";; - jugs"]
+         [";; - The quick"
+          ";;   - brown fox jumps over the lazy"
+          ";;     dog."
+          ";;     - Pack my box with five dozen"
+          ";;       liquor jugs."
+          ";; - jugs"]
+         {:reflow-comments? true, :max-line-length 40})
+        "long nested list items wrapped with hanging indent")
+    (is (reformats-to?
+         [";; 1. The quick"
+          ";;    - brown fox"
+          ";;      jumps over"
+          ";;      the lazy dog."
+          ";; 2. Pack my box"]
+         [";; 1. The quick"
+          ";;    - brown fox jumps over the lazy dog."
+          ";; 2. Pack my box"]
+         {:reflow-comments? true, :max-line-length 80})
+        "wrapped nested list items joined")
+    (is (reformats-to?
+         [";; - The quick brown fox"
+          ";;"
+          ";;   jumps over"
+          ";;   the lazy dog."
+          ";; - Pack my box"]
+         [";; - The quick brown fox"
+          ";;"
+          ";;   jumps over the lazy dog."
+          ";; - Pack my box"]
+         {:reflow-comments? true, :max-line-length 80})
+        "paragraph inside list item reflowed")
+    (is (reformats-to?
+         [";; The quick brown fox:"
+          ";;"
+          ";;     steps:"
+          ";;       - run: foo"
+          ";;         env: bar"]
+         [";; The quick brown fox:"
+          ";;"
+          ";;     steps:"
+          ";;       - run: foo"
+          ";;         env: bar"]
+         {:reflow-comments? true, :max-line-length 80})
+        "list markers inside indented code block unchanged")
+    (is (reformats-to?
+         [";; - The quick brown fox"
+          ";;;   jumps over"
+          ";;;   the lazy dog."]
+         [";; - The quick brown fox"
+          ";;;   jumps over"
+          ";;;   the lazy dog."]
+         {:reflow-comments? true, :max-line-length 80})
+        "indented lines with another number of semicolons unchanged")))

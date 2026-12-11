@@ -34,6 +34,11 @@
     :default (:max-column-alignment-width defaults)
     :parse-fn #(cond-> % (string? %) parse-long)
     :id :max-column-alignment-width]
+   [nil "--max-line-length LENGTH"
+    :default (:max-line-length defaults)
+    :parse-fn parse-long
+    :validate [pos-int? "Must be a positive integer"]
+    :id :max-line-length]
    [nil "--[no-]ansi"
     :default (:ansi? defaults)
     :id :ansi?]
@@ -63,6 +68,9 @@
     :default (:parallel? defaults)]
    [nil "--project-root PROJECT_ROOT"
     :default (:project-root defaults)]
+   [nil "--[no-]reflow-comments"
+    :default (:reflow-comments? defaults)
+    :id :reflow-comments?]
    [nil "--[no-]remove-consecutive-blank-lines"
     :default (:remove-consecutive-blank-lines? defaults)
     :id :remove-consecutive-blank-lines?]

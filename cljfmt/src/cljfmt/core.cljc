@@ -386,6 +386,7 @@
    :max-column-alignment-width              nil
    :blank-line-forms                        blank-line-forms
    :blank-lines-separate-alignment?         false
+   :comment-annotations                     ["TODO" "FIXME" "OPTIMIZE" "HACK" "REVIEW"]
    :extra-aligned-forms                     {}
    :extra-blank-line-forms                  {}
    :extra-indents                           {}
@@ -395,6 +396,8 @@
    :indents                                 default-indents
    :normalize-newlines-at-file-end?         false
    :insert-missing-whitespace?              true
+   :max-line-length                         80
+   :reflow-comments?                        false
    :remove-blank-lines-in-forms?            false
    :remove-consecutive-blank-lines?         true
    :remove-multiple-non-indenting-spaces?   false
@@ -826,6 +829,242 @@
         blank-line? #(blank-line-in-form? % blank-line-forms context)]
     (transform form edit-all blank-line? replace-with-single-newline)))
 
+(defn- left-skipping-space [zloc]
+  (let [zloc (z/left* zloc)]
+    (cond-> zloc (space? zloc) z/left*)))
+
+(defn- whole-line-comment? [zloc]
+  (and (comment? zloc)
+       (if-let [left (left-skipping-space zloc)]
+         (line-break? left)
+         (root? (z/up* zloc)))))
+
+(defn- annotation-pattern [annotations]
+  (when (seq annotations)
+    (str "(?:"
+         (str/join "|" (map #(str/replace % #"\W" (fn [c] (str "\\" c)))
+                            annotations))
+         "):")))
+
+(defn- annotation-spacing-pattern [annotations]
+  (when-let [annotation (annotation-pattern annotations)]
+    (re-pattern (str "^(;+ +" annotation ")(?=\\S)"))))
+
+(defn- space-comment [comment annotation-spacing]
+  (cond-> (str/replace comment #"^(;+)(?=[^;\s])" "$1 ")
+    annotation-spacing (str/replace annotation-spacing "$1 ")))
+
+(defn- comment-line-pattern [annotations]
+  (let [annotation (annotation-pattern annotations)
+        list-item  "(?:[-*+]|\\d+[.)])"
+        markers    (str/join "|" (remove nil? [list-item annotation]))]
+    (re-pattern (str "^(;+)( +)"
+                     ;; headings, block quotes, table rows and rules; markers on
+                     ;; their own, which would start a list item or an
+                     ;; annotation if text was joined to them; and markers
+                     ;; followed by a tab, as text that follows a tab is left
+                     ;; as it is
+                     "(?!#{1,6}(?:\\s|$)|[>|]|[-=*_]{3,}\\s*$"
+                     "|(?:" markers ") *(?:[^\\S ]|$))"
+                     "(" list-item " +"
+                     ;; the space after an annotation is optional so that a
+                     ;; word such as TODO:x is not wrapped to the start of a
+                     ;; line, where it would be given a space
+                     (when annotation (str "|" annotation " *"))
+                     ")?(?=\\S)"))))
+
+(defn- fence-delimiter [line]
+  ;; backticks later in the line make it inline code
+  (second (re-find #"^;+ *(`{3,}(?=[^`]*$)|~{3,})" line)))
+
+(defn- closes-fence? [line delimiter]
+  (some-> (re-find #"^;+ *(`{3,}|~{3,})\s*$" line)
+          second
+          (str/starts-with? delimiter)))
+
+(defn- parse-comment-line [line pattern]
+  (when-not (fence-delimiter line)
+    (when-let [[_ semicolons spaces marker] (re-find pattern line)]
+      {:semicolons semicolons
+       :indent     (count spaces)
+       ;; an annotation is given the space that it may lack after its colon
+       :marker     (some-> marker (str/replace #":$" ": "))})))
+
+(defn- parse-comment-lines [lines pattern]
+  (first
+   (reduce (fn [[lines fence] {:keys [text] :as line}]
+             (if fence
+               [(conj lines line) (when-not (closes-fence? text fence) fence)]
+               (let [parsed (parse-comment-line text pattern)]
+                 [(conj lines (assoc line :parsed parsed))
+                  (when-not parsed (fence-delimiter text))])))
+           [[] nil]
+           lines)))
+
+(defn- comment-words [text]
+  ;; one token is matched at a time, as repeating a group of alternatives
+  ;; overflows the stack on a long word
+  (->> (re-seq #"(`+)(?!`).*?[^`]\1(?!`)|`+|[^\s`]+|\s+" text)
+       (mapcat (fn [[token inline-code]]
+                 (cond
+                   ;; runs of spaces are part of a word in inline code, where
+                   ;; they are kept
+                   inline-code            (re-seq #" {2,}|[^ ]+| " token)
+                   (re-find #"^\s" token) [" "]
+                   :else                  [token])))
+       (partition-by #{" "})
+       (remove (comp #{" "} first))
+       (map str/join)))
+
+(defn- reflow-words [words width start? break?]
+  (let [units (reduce (fn [units word]
+                        (if (or (empty? units)
+                                (and (break? word)
+                                     (or (next units) (start? (first units)))))
+                          (conj units [word])
+                          (conj (pop units) (conj (peek units) word))))
+                      []
+                      words)]
+    (->> (map #(str/join " " %) units)
+         (reduce (fn [[lines length] unit]
+                   (let [length (+ length 1 (count unit))]
+                     (if (and (seq lines) (<= length width))
+                       [(conj (pop lines) (conj (peek lines) unit)) length]
+                       [(conj lines [unit]) (count unit)])))
+                 [[] 0])
+         first
+         (map #(str/join " " %)))))
+
+(defn- continues-comment-paragraph? [{:keys [semicolons indent marker]}]
+  (let [hanging (+ indent (count marker))
+        ;; the other lines of an annotation may not be indented yet
+        indents (cond-> #{hanging} (re-find #": *$" (str marker)) (conj indent))]
+    (fn [{line :parsed}]
+      (and line
+           (= semicolons (:semicolons line))
+           (not (:marker line))
+           (contains? indents (:indent line))))))
+
+(defn- reflow-comment-paragraph
+  [[{:keys [margin text parsed]} & lines] continues? pattern max-line-length]
+  (let [{:keys [semicolons indent marker]} parsed
+        spaces  #(apply str (repeat % " "))
+        prefix  (str semicolons (spaces indent) marker)
+        hanging (str semicolons (spaces (+ indent (count marker))))
+        ;; the lines have to be read in the same way when they are reflowed
+        ;; again, so the first can't end before the words that make it start
+        ;; the paragraph
+        start?  #(= parsed (parse-comment-line (str prefix (str/join " " %))
+                                               pattern))
+        ;; and the others can't start with a word that wouldn't continue the
+        ;; paragraph on its own
+        break?  #(continues?
+                  {:parsed (parse-comment-line (str hanging %) pattern)})
+        words   (->> (map #(str/replace (:text %) #"^;+" "") lines)
+                     (cons (str/replace text pattern ""))
+                     (map str/trim)
+                     (str/join " ")
+                     comment-words)
+        width   (- max-line-length (count margin) (count prefix))]
+    (map (fn [prefix line] {:margin margin, :text (str prefix line)})
+         (cons prefix (repeat hanging))
+         (reflow-words words width start? break?))))
+
+(defn- reflow-parsed-comment-lines [lines pattern max-line-length]
+  (loop [[{:keys [parsed] :as line} & lines] lines
+         columns #{1}
+         result  []]
+    (let [{:keys [indent marker]} parsed
+          columns (if parsed (set (filter #(<= % indent) columns)) columns)
+          start?  (and parsed
+                       (if marker
+                         (< indent (+ 4 (apply max columns)))
+                         (contains? columns indent)))]
+      (cond
+        (nil? line)
+        result
+
+        start?
+        (let [continues?     (continues-comment-paragraph? parsed)
+              [others lines] (split-with continues? lines)]
+          (recur lines
+                 (cond-> columns marker (conj (+ indent (count marker))))
+                 (into result (reflow-comment-paragraph
+                               (cons line others) continues? pattern
+                               max-line-length))))
+
+        :else
+        (recur lines columns (conj result line))))))
+
+(defn- reflow-comment-lines [lines pattern max-line-length]
+  ;; lines with another number of semicolons are a comment of their own, which
+  ;; the indentation of a list is not carried over to
+  (->> (parse-comment-lines lines pattern)
+       (partition-by #(re-find #"^;+" (:text %)))
+       (mapcat #(reflow-parsed-comment-lines % pattern max-line-length))))
+
+(defn- comment-run [zloc]
+  (loop [run [zloc]]
+    (let [right (z/right* (peek run))]
+      (cond
+        (comment? right)
+        (recur (conj run right))
+
+        (and (space? right) (comment? (z/right* right)))
+        (recur (conj run right (z/right* right)))
+
+        :else
+        run))))
+
+(defn- replace-comment-run [zloc run [node & nodes]]
+  ;; z/remove* moves back to the leaf at zloc
+  (let [zloc (nth (iterate #(-> % z/right* z/remove*) zloc) (dec (count run)))]
+    (reduce #(-> %1 (z/insert-right* %2) z/right*)
+            (z/replace* zloc node)
+            nodes)))
+
+(defn- reflow-comment-block [zloc pattern max-line-length]
+  (let [run      (comment-run zloc)
+        string   (apply str (map z/string run))
+        margin   (apply str (repeat (margin zloc) " "))
+        lines    (for [line (str/split-lines (str margin string))
+                       :let [text (str/triml line)]]
+                   {:margin (subs line 0 (- (count line) (count text)))
+                    :text   text})
+        reflowed (-> (->> (reflow-comment-lines lines pattern max-line-length)
+                          (map #(str (:margin %) (:text %)))
+                          (str/join "\n"))
+                     (subs (count margin))
+                     (cond-> (str/ends-with? string "\n") (str "\n")))]
+    (if (= string reflowed)
+      zloc
+      (replace-comment-run zloc run (n/children (p/parse-string-all reflowed))))))
+
+(defn reflow-comments
+  ([form]
+   (reflow-comments form default-options))
+  ([form {:keys [comment-annotations max-line-length]}]
+   (let [spacing (annotation-spacing-pattern comment-annotations)
+         pattern (comment-line-pattern comment-annotations)
+         ;; the annotations of whole-line comments are spaced when they are
+         ;; reflowed, as those in Markdown code blocks are left as they are
+         space   #(space-comment (z/string %)
+                                 (when-not (whole-line-comment? %) spacing))]
+     (-> (z/of-node form)
+         root
+         (edit-all #(and (comment? %) (not= (z/string %) (space %)))
+                   #(z/replace* % (n/comment-node (subs (space %) 1))))
+         root
+         (edit-all #(and (whole-line-comment? %)
+                         (str/starts-with? (z/string %) ";;;")
+                         (space? (z/left* %)))
+                   #(-> % z/left* z/remove* z/next*))
+         root
+         (edit-all #(and (whole-line-comment? %)
+                         (not (whole-line-comment? (left-skipping-space %))))
+                   #(reflow-comment-block % pattern max-line-length))
+         z/root))))
+
 #?(:clj
    (defn- ns-require-form? [zloc]
      (and (some-> zloc top-level-form ns-form?)
@@ -954,7 +1193,9 @@
          (cond-> (:remove-trailing-whitespace? opts)
            remove-trailing-whitespace)
          (cond-> (:remove-blank-lines-in-forms? opts)
-           (remove-blank-lines-in-forms blank opts))))))
+           (remove-blank-lines-in-forms blank opts))
+         (cond-> (:reflow-comments? opts)
+           (reflow-comments opts))))))
 
 (defn reformat-string
   "Reformat a string. Accepts a map of [formatting options][1].
