@@ -51,7 +51,7 @@
            (is (reformats-to? ["(let #_[x 1] [y 2]" "y)"] ["(let #_[x 1] [y 2]" "  y)"])) 
            (is (reformats-to? ["(#_x do" "a" "b)"] ["(#_x do" "  a" "  b)"]))) 
          
-      (testing "block indentation"
+  (testing "block indentation"
     (is (reformats-to?
          ["(if (= x 1)"
           ":foo"
