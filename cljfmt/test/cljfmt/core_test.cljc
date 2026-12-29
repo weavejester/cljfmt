@@ -44,7 +44,14 @@
                "  bar"
                "  baz)"]))
 
-  (testing "block indentation"
+  (testing "discarded forms near the head of a list" 
+           (is (reformats-to? ["(foo #_a" "b" "c)"] ["(foo #_a" " b" " c)"])) 
+           (is (reformats-to? ["(do #_x" "a" "b)"] ["(do #_x" "  a" "  b)"])) 
+           (is (reformats-to? ["(when #_x" "a" "b)"] ["(when #_x" " a" "  b)"])) 
+           (is (reformats-to? ["(let #_[x 1] [y 2]" "y)"] ["(let #_[x 1] [y 2]" "  y)"])) 
+           (is (reformats-to? ["(#_x do" "a" "b)"] ["(#_x do" "  a" "  b)"]))) 
+         
+      (testing "block indentation"
     (is (reformats-to?
          ["(if (= x 1)"
           ":foo"
