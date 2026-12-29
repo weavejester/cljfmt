@@ -219,6 +219,10 @@
        (count)
        (dec)))
 
+(defn- skip-uneval [zloc] (if (uneval? zloc) (recur (z/right zloc)) zloc)) 
+
+(defn- next-form [zloc] (some-> zloc z/right skip-uneval)) 
+
 (defn- meta? [zloc]
   (#{:meta :meta*} (z/tag zloc)))
 
@@ -239,9 +243,11 @@
     :cursive (cursive-two-space-list-indent? zloc)
     :zprint (zprint-two-space-list-indent? zloc)))
 
+(declare nth-form) 
+
 (defn- list-indent [zloc context]
   (if (> (index-of zloc) 1)
-    (-> zloc z/leftmost* z/right margin)
+    (margin (nth-form zloc 1))
     (cond-> (coll-indent zloc)
       (two-space-list-indent? zloc context) inc)))
 
@@ -292,7 +298,7 @@
           (z/sexpr value-loc))))))
 
 (defn- form-symbol [zloc]
-  (let [zloc (z/leftmost zloc)
+  (let [zloc (skip-uneval (z/leftmost zloc))
         sym  (or (token-value zloc)
                  (first-symbol-in-reader-conditional zloc))]
     (when (symbol? sym) sym)))
@@ -345,9 +351,9 @@
         (+ (margin zup) (indent-width zup))))))
 
 (defn- nth-form [zloc n]
-  (reduce (fn [z f] (when z (f z)))
-          (z/leftmost zloc)
-          (repeat n z/right)))
+  (reduce (fn [z _] (when z (next-form z)))
+          (skip-uneval (z/leftmost zloc))
+          (range n)))
 
 (defn- first-form-in-line? [zloc]
   (and (some? zloc)
